@@ -1,0 +1,348 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Databases | John Stone</title><link rel="stylesheet" href="style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap"><div class="eyebrow">CS 340 · MongoDB CRUD and analytics</div><h1>Databases</h1><p>John Stone · Computer Science · Southern New Hampshire University</p></div></header><nav aria-label="Portfolio navigation"><div><a href="index.html">Self-assessment</a><a href="code-review.html">Code review</a><a href="software.html">Software design</a><a href="algorithms.html">Algorithms</a><a href="database.html">Databases</a><a href="outcomes.html">Program outcomes</a></div></nav><main id="main"><article><h2>Enhancement narrative</h2><h3>Artifact description and origin</h3><p>This artifact is the MongoDB database component of my CS 340 Grazioso Salvare animal shelter project, originally developed in June 2026. The original Python and PyMongo CRUD module manages records in the aac.animals collection. This enhancement builds a separate analytics layer on that schema, focusing on querying, reporting, index evaluation, and security rather than dashboard layout or saved filters. The original CRUD source is preserved unchanged.</p><h3>Justification and final improvements</h3><p>I selected this artifact because database integration is essential to the backend and full-stack development work I intend to pursue. The original CRUD module can retrieve records, but it does not provide grouped reports for rescue staff. The enhanced analytics layer uses MongoDB aggregation pipelines to filter, group, count, sort, and limit records by breed, animal type, or sex upon outcome. Missing or null grouping values are labeled Unknown. The final revision adds age-band aggregation for 0–25, 26–51, 52–259, and 260 or more weeks; nonnumeric, negative, and missing ages are categorized as Unknown. A report command produces JSON summaries for the chosen filters. These bands are illustrative reporting choices, not official rescue eligibility standards.</p><p>The enhancement uses allowlisted fields, literal regex escaping, bounded reads, and environment-based connection configuration. The final revision also rejects boolean values supplied as integer limits. Candidate indexes and a query-plan comparison utility provide a repeatable way to investigate performance. Analytics should run with read-only permissions, while index creation requires explicit authorization. The application does not automatically create or remove indexes during ordinary reporting.</p><h3>Reflection, testing, and limitations</h3><p>This work taught me that database design is more than storing and retrieving information. Aggregation can move reporting closer to the data, while validation and least-privilege permissions help establish security boundaries. Indexes involve storage and maintenance costs, and case-insensitive regular-expression searches may not benefit from ordinary indexes. Documents examined, keys examined, and execution time should be evaluated on a representative dataset before claiming a performance improvement.</p><p>The final rerun passed 14 unit tests: nine existing checks plus five new checks for age pipeline structure, boundary definitions, safe filters, aggregation calls, and boolean limit rejection. The tests use a fake collection and validate query construction and interface behavior; they do not execute the aggregation against MongoDB. The live dataset, dashboard notebook, and MongoDB server were unavailable. Live query-plan comparisons, real-data validation, rescue-type reports, and integration of analytics into the dashboard remain follow-up work. No specific instructor feedback was available in the recovered materials; the additional final checks address validation and scope gaps documented in the prior milestone.</p><h3>Course outcome alignment</h3><p>Outcomes 4 and 5 are the primary focus through aggregation, safe configuration, allowlisted queries, bounded reads, and least-privilege design. Outcome 3 is supported by the query and index trade-offs and repeatable explain procedure. Outcome 1 is supported by grouped reports intended to inform rescue staff decisions. Outcome 2 is supported by the narrative, report instructions, and transparent test results. The evidence supports these skills while leaving live performance, integration, and stakeholder validation open.</p></article><section><h2>Source and verification</h2><div class="links"><a href="downloads/database_artifact.zip">Download all source, tests, and setup files (ZIP)</a><a href="documents/Database_Narrative.docx">Download narrative (Word)</a></div><details><summary>Original CRUD source</summary><pre><code>&quot;&quot;&quot;
+animal_shelter.py
+
+Reusable CRUD module for the CS 340 Grazioso Salvare Project One assignment.
+This module connects to MongoDB and provides Create, Read, Update, and Delete
+operations for the Austin Animal Center animal shelter database.
+&quot;&quot;&quot;
+
+from typing import Any, Dict, List, Optional
+
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
+
+
+class AnimalShelter:
+    &quot;&quot;&quot;CRUD operations for the Austin Animal Center MongoDB collection.&quot;&quot;&quot;
+
+    def __init__(
+        self,
+        username: str,
+        password: str,
+        host: str = &quot;localhost&quot;,
+        port: int = 27017,
+        database: str = &quot;aac&quot;,
+        collection: str = &quot;animals&quot;,
+        auth_source: str = &quot;aac&quot;,
+    ) -&gt; None:
+        &quot;&quot;&quot;
+        Initialize a connection to the MongoDB database and collection.
+
+        Args:
+            username: MongoDB username, such as &#x27;aacuser&#x27;.
+            password: MongoDB password for the user.
+            host: MongoDB host name or IP address.
+            port: MongoDB port number.
+            database: Name of the MongoDB database.
+            collection: Name of the collection in the database.
+            auth_source: Database used to authenticate the user.
+        &quot;&quot;&quot;
+        self.username = username
+        self.password = password
+        self.host = host
+        self.port = port
+        self.database_name = database
+        self.collection_name = collection
+        self.auth_source = auth_source
+
+        connection_string = (
+            f&quot;mongodb://{self.username}:{self.password}@{self.host}:{self.port}/&quot;
+            f&quot;?authSource={self.auth_source}&quot;
+        )
+
+        self.client = MongoClient(connection_string)
+        self.database = self.client[self.database_name]
+        self.collection = self.database[self.collection_name]
+
+    def create(self, data: Dict[str, Any]) -&gt; bool:
+        &quot;&quot;&quot;
+        Insert one document into the collection.
+
+        Args:
+            data: Dictionary containing the key/value pairs for the document.
+
+        Returns:
+            True when the insert succeeds; False otherwise.
+        &quot;&quot;&quot;
+        if not data or not isinstance(data, dict):
+            return False
+
+        try:
+            result = self.collection.insert_one(data)
+            return result.acknowledged
+        except PyMongoError:
+            return False
+
+    def read(self, query: Optional[Dict[str, Any]] = None) -&gt; List[Dict[str, Any]]:
+        &quot;&quot;&quot;
+        Find documents in the collection using MongoDB find().
+
+        Args:
+            query: Dictionary containing the lookup pair(s) for the search.
+                   If no query is provided, all documents are returned.
+
+        Returns:
+            A list of matching documents, or an empty list if the query fails.
+        &quot;&quot;&quot;
+        if query is None:
+            query = {}
+
+        if not isinstance(query, dict):
+            return []
+
+        try:
+            return list(self.collection.find(query))
+        except PyMongoError:
+            return []
+
+    def update(
+        self,
+        query: Dict[str, Any],
+        update_values: Dict[str, Any],
+        many: bool = False,
+    ) -&gt; int:
+        &quot;&quot;&quot;
+        Update matching document(s) in the collection.
+
+        Args:
+            query: Dictionary containing the lookup pair(s) for the search.
+            update_values: Dictionary containing fields and values to update.
+                           This method wraps the values in MongoDB&#x27;s $set operator.
+            many: When True, update all matching documents. When False, update one.
+
+        Returns:
+            The number of documents modified.
+        &quot;&quot;&quot;
+        if not query or not isinstance(query, dict):
+            return 0
+
+        if not update_values or not isinstance(update_values, dict):
+            return 0
+
+        try:
+            update_command = {&quot;$set&quot;: update_values}
+            if many:
+                result = self.collection.update_many(query, update_command)
+            else:
+                result = self.collection.update_one(query, update_command)
+            return result.modified_count
+        except PyMongoError:
+            return 0
+
+    def delete(self, query: Dict[str, Any], many: bool = False) -&gt; int:
+        &quot;&quot;&quot;
+        Delete matching document(s) from the collection.
+
+        Args:
+            query: Dictionary containing the lookup pair(s) for the search.
+            many: When True, delete all matching documents. When False, delete one.
+
+        Returns:
+            The number of documents deleted.
+        &quot;&quot;&quot;
+        if not query or not isinstance(query, dict):
+            return 0
+
+        try:
+            if many:
+                result = self.collection.delete_many(query)
+            else:
+                result = self.collection.delete_one(query)
+            return result.deleted_count
+        except PyMongoError:
+            return 0
+</code></pre></details><details><summary>Final enhanced analytics</summary><pre><code>&quot;&quot;&quot;CS 340 database enhancement: allowlisted filters, safe config, and grouped analytics.&quot;&quot;&quot;
+from __future__ import annotations
+import os
+import re
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+ALLOWED_GROUP_FIELDS = frozenset({&quot;animal_type&quot;, &quot;breed&quot;, &quot;sex_upon_outcome&quot;})
+ALLOWED_FILTER_FIELDS = frozenset({&quot;animal_type&quot;, &quot;breed&quot;, &quot;sex_upon_outcome&quot;})
+
+@dataclass(frozen=True)
+class SearchOptions:
+    filters: Mapping[str, str]
+    limit: int = 200
+
+
+def build_match(filters: Mapping[str, str]) -&gt; dict[str, Any]:
+    if not isinstance(filters, Mapping):
+        raise ValueError(&quot;Filters must be a mapping&quot;)
+    if set(filters) - ALLOWED_FILTER_FIELDS:
+        raise ValueError(&quot;Unknown filter field&quot;)
+    result: dict[str, Any] = {}
+    for field, value in filters.items():
+        if not isinstance(value, str) or not (1 &lt;= len(value.strip()) &lt;= 80):
+            raise ValueError(&quot;Filter values must be nonempty text up to 80 characters&quot;)
+        # Literal case-insensitive equality; escape regex metacharacters.
+        result[field] = {&quot;$regex&quot;: &quot;^&quot; + re.escape(value.strip()) + &quot;$&quot;, &quot;$options&quot;: &quot;i&quot;}
+    return result
+
+
+def summary_pipeline(filters: Mapping[str, str], group_field: str, top_n: int = 10) -&gt; list[dict[str, Any]]:
+    if group_field not in ALLOWED_GROUP_FIELDS:
+        raise ValueError(&quot;Unsupported group field&quot;)
+    if type(top_n) is not int or not 1 &lt;= top_n &lt;= 50:
+        raise ValueError(&quot;top_n must be between 1 and 50&quot;)
+    return [
+        {&quot;$match&quot;: build_match(filters)},
+        {&quot;$group&quot;: {&quot;_id&quot;: {&quot;$ifNull&quot;: [&quot;$&quot; + group_field, &quot;Unknown&quot;]}, &quot;count&quot;: {&quot;$sum&quot;: 1}}},
+        {&quot;$sort&quot;: {&quot;count&quot;: -1, &quot;_id&quot;: 1}},
+        {&quot;$limit&quot;: top_n},
+    ]
+
+
+AGE_FIELD = &quot;age_upon_outcome_in_weeks&quot;
+
+
+def age_summary_pipeline(filters: Mapping[str, str]) -&gt; list[dict[str, Any]]:
+    &quot;&quot;&quot;Group numeric, nonnegative ages into explicitly documented reporting bands.&quot;&quot;&quot;
+    age = &quot;$&quot; + AGE_FIELD
+    bucket = {&quot;$switch&quot;: {&quot;branches&quot;: [
+        {&quot;case&quot;: {&quot;$lt&quot;: [age, 26]}, &quot;then&quot;: &quot;0-25 weeks&quot;},
+        {&quot;case&quot;: {&quot;$lt&quot;: [age, 52]}, &quot;then&quot;: &quot;26-51 weeks&quot;},
+        {&quot;case&quot;: {&quot;$lt&quot;: [age, 260]}, &quot;then&quot;: &quot;52-259 weeks&quot;},
+    ], &quot;default&quot;: &quot;260+ weeks&quot;}}
+    group = {&quot;$cond&quot;: [
+        {&quot;$and&quot;: [{&quot;$isNumber&quot;: age}, {&quot;$gte&quot;: [age, 0]}]}, bucket, &quot;Unknown&quot;
+    ]}
+    return [
+        {&quot;$match&quot;: build_match(filters)},
+        {&quot;$group&quot;: {&quot;_id&quot;: group, &quot;count&quot;: {&quot;$sum&quot;: 1}}},
+        {&quot;$sort&quot;: {&quot;count&quot;: -1, &quot;_id&quot;: 1}},
+    ]
+
+
+class AnimalAnalytics:
+    def __init__(self, collection: Any):
+        self.collection = collection
+
+    def search(self, options: SearchOptions) -&gt; list[dict[str, Any]]:
+        if type(options.limit) is not int or not 1 &lt;= options.limit &lt;= 1000:
+            raise ValueError(&quot;Search limit out of range&quot;)
+        # Exclude Mongo&#x27;s ObjectId; avoid returning unlimited results.
+        return list(self.collection.find(build_match(options.filters), {&quot;_id&quot;: 0}).limit(options.limit))
+
+    def summarize(self, filters: Mapping[str, str], group_field: str, top_n: int = 10) -&gt; list[dict[str, Any]]:
+        return list(self.collection.aggregate(summary_pipeline(filters, group_field, top_n)))
+
+    def summarize_ages(self, filters: Mapping[str, str]) -&gt; list[dict[str, Any]]:
+        return list(self.collection.aggregate(age_summary_pipeline(filters)))
+
+    def create_indexes(self) -&gt; list[str]:
+        # Equality match patterns; index utility depends on real workload and cardinality.
+        return [self.collection.create_index([(field, 1)]) for field in sorted(ALLOWED_FILTER_FIELDS)]
+
+    def explain_search(self, filters: Mapping[str, str]) -&gt; dict[str, Any]:
+        return self.collection.find(build_match(filters)).explain()
+
+
+def connect_from_env():
+    &quot;&quot;&quot;Requires external MongoDB service. No credentials are shipped in the project.&quot;&quot;&quot;
+    from pymongo import MongoClient
+    uri = os.environ.get(&quot;MONGODB_URI&quot;)
+    if not uri:
+        raise RuntimeError(&quot;Set MONGODB_URI before connecting to the database&quot;)
+    client = MongoClient(uri, serverSelectionTimeoutMS=3000)
+    client.admin.command(&quot;ping&quot;)
+    return client[os.environ.get(&quot;MONGODB_DB&quot;, &quot;aac&quot;)][os.environ.get(&quot;MONGODB_COLLECTION&quot;, &quot;animals&quot;)]
+</code></pre></details><details><summary>Final report command</summary><pre><code>&quot;&quot;&quot;Generate a JSON report with MongoDB analytics using an authorized read-only account.&quot;&quot;&quot;
+import argparse
+import json
+from animal_analytics import AnimalAnalytics, connect_from_env
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(&#x27;--animal-type&#x27;)
+    parser.add_argument(&#x27;--breed&#x27;)
+    parser.add_argument(&#x27;--sex-upon-outcome&#x27;)
+    args = parser.parse_args()
+    filters = {k: v for k, v in vars(args).items() if v is not None}
+    collection = connect_from_env()
+    try:
+        analytics = AnimalAnalytics(collection)
+        report = {field: analytics.summarize(filters, field) for field in (&#x27;breed&#x27;, &#x27;animal_type&#x27;, &#x27;sex_upon_outcome&#x27;)}
+        report[&#x27;age_bands&#x27;] = analytics.summarize_ages(filters)
+        print(json.dumps(report, indent=2, default=str))
+    finally:
+        collection.database.client.close()
+
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></details><details><summary>Index comparison utility</summary><pre><code>&quot;&quot;&quot;Run on an authorized test database; creates indexes only with explicit consent.&quot;&quot;&quot;
+import argparse
+import json
+from animal_analytics import AnimalAnalytics, connect_from_env, build_match
+
+
+def explain(collection, query):
+    result = collection.database.command(&#x27;explain&#x27;, {&#x27;find&#x27;: collection.name, &#x27;filter&#x27;: query}, verbosity=&#x27;executionStats&#x27;)
+    stats = result[&#x27;executionStats&#x27;]
+    return {key: stats.get(key) for key in (&#x27;nReturned&#x27;, &#x27;executionTimeMillis&#x27;, &#x27;totalKeysExamined&#x27;, &#x27;totalDocsExamined&#x27;)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(&#x27;--breed&#x27;, required=True)
+    parser.add_argument(&#x27;--create-indexes&#x27;, action=&#x27;store_true&#x27;)
+    args = parser.parse_args()
+    collection = connect_from_env()
+    try:
+        query = build_match({&#x27;animal_type&#x27;: &#x27;Dog&#x27;, &#x27;breed&#x27;: args.breed})
+        result = {&#x27;existing_indexes&#x27;: list(collection.index_information()), &#x27;baseline&#x27;: explain(collection, query)}
+        if args.create_indexes:
+            result[&#x27;indexes&#x27;] = AnimalAnalytics(collection).create_indexes()
+            result[&#x27;after&#x27;] = explain(collection, query)
+        print(json.dumps(result, indent=2))
+    finally:
+        collection.database.client.close()
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></details><details><summary>Setup instructions and limitations</summary><pre><code># CS 340 MongoDB database enhancement
+
+The original `animal_shelter.py` CRUD source is preserved as `animal_shelter_ORIGINAL.py`.
+`animal_analytics.py` is an additive database layer building on the original MongoDB schema (`aac.animals`). It adds allowlisted query construction, escaped literal matching, bounded reads, aggregation summaries for breed / animal type / sex, missing-value labels, optional indexes, query-plan inspection and environment-based credentials.
+
+Install `pip install pymongo` to connect to MongoDB; set `MONGODB_URI`, optionally `MONGODB_DB` and `MONGODB_COLLECTION`. Set the account to read-only when using just analytics, and use readWrite only for designated administrative tasks. Do not publish credentials.
+
+Tests (fake collection, no database needed): `python -m unittest discover -s tests -v` from this directory.
+
+**Important:** Actual MongoDB explain performance before/after index creation was not measured because no local dataset/server was supplied. Run against the authorized environment, record executionStats, and do not claim index benefits without measurements. This is separate from the saved-filter UI design enhancement.
+
+### Live index comparison
+On a disposable or authorized test database, run `python compare_indexes.py --breed &quot;Labrador Retriever Mix&quot;` to inspect the baseline. To create candidate indexes and compare, run with `--create-indexes` using a separately authorized account with index creation permission. Existing indexes are reported; use a clean test collection for a true unindexed baseline. Case-insensitive regex filters may not benefit from ordinary indexes; compare documents and keys examined, not just elapsed time. No indexes are removed automatically. The script has not been exercised against a live server.
+
+The original dashboard notebook and dataset are not included because they were not recovered. The original CRUD source is unchanged. Rescue-type reports and dashboard widgets remain follow-up work. The final enhancement adds age-range aggregation and a JSON report command. The milestone-four analytics source is retained separately for comparison.
+
+## Final revision
+
+Run `python report.py --animal-type Dog` after configuring MONGODB_URI. The report groups by breed, animal type, sex upon outcome, and age bands (0–25, 26–51, 52–259, and 260+ weeks; unknown for missing, nonnumeric, or negative values). The age bands are illustrative reporting choices. Boolean limits are rejected. Fourteen unit tests passed using fake collections; no live aggregation or index performance has been verified.
+
+## Final revision
+
+Run `python report.py --animal-type Dog` after configuring MONGODB_URI. The report groups by breed, animal type, sex upon outcome, and age bands (0–25, 26–51, 52–259, and 260+ weeks; unknown for missing, nonnumeric, or negative values). The age bands are illustrative reporting choices. Boolean limits are rejected. Fourteen unit tests passed using fake collections; no live aggregation or index performance has been verified.
+</code></pre></details><details><summary>Final test log</summary><pre><code>test_build_allowlisted_query (test_animal_analytics.AnalyticsTests.test_build_allowlisted_query) ... ok
+test_empty_value_rejected (test_animal_analytics.AnalyticsTests.test_empty_value_rejected) ... ok
+test_explain (test_animal_analytics.AnalyticsTests.test_explain) ... ok
+test_invalid_group_rejected (test_animal_analytics.AnalyticsTests.test_invalid_group_rejected) ... ok
+test_pipeline (test_animal_analytics.AnalyticsTests.test_pipeline) ... ok
+test_regex_injection_escaped (test_animal_analytics.AnalyticsTests.test_regex_injection_escaped) ... ok
+test_search_limit (test_animal_analytics.AnalyticsTests.test_search_limit) ... ok
+test_summary_and_indices (test_animal_analytics.AnalyticsTests.test_summary_and_indices) ... ok
+test_unknown_field_rejected (test_animal_analytics.AnalyticsTests.test_unknown_field_rejected) ... ok
+test_age_summary_boundaries_and_unknown (test_final_polish.FinalPolishTests.test_age_summary_boundaries_and_unknown) ... ok
+test_age_summary_matches_validated_filters (test_final_polish.FinalPolishTests.test_age_summary_matches_validated_filters) ... ok
+test_age_summary_rejects_unsafe_field (test_final_polish.FinalPolishTests.test_age_summary_rejects_unsafe_field) ... ok
+test_age_summary_uses_aggregation (test_final_polish.FinalPolishTests.test_age_summary_uses_aggregation) ... ok
+test_boolean_limits_rejected (test_final_polish.FinalPolishTests.test_boolean_limits_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.001s
+
+OK
+</code></pre></details></section></main><footer>John Stone · CS 499 capstone · December 2026</footer></body></html>

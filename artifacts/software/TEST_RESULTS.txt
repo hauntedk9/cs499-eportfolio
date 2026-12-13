@@ -1,0 +1,16 @@
+test_invalid_ages (test_enhancement.FilterTests.test_invalid_ages) ... ok
+test_regex_is_escaped (test_enhancement.FilterTests.test_regex_is_escaped) ... ok
+test_unexpected_field_rejected (test_enhancement.FilterTests.test_unexpected_field_rejected) ... ok
+test_valid_filters (test_enhancement.FilterTests.test_valid_filters) ... ok
+test_invalid_preset_name (test_enhancement.PresetTests.test_invalid_preset_name) ... ok
+test_malformed_file (test_enhancement.PresetTests.test_malformed_file) ... ok
+test_save_and_reuse (test_enhancement.PresetTests.test_save_and_reuse) ... ok
+test_database_failure_does_not_leak_details (test_enhancement.ServiceTests.test_database_failure_does_not_leak_details) ... ok
+test_invalid_input (test_enhancement.ServiceTests.test_invalid_input) ... ok
+test_matching (test_enhancement.ServiceTests.test_matching) ... ok
+test_no_results (test_enhancement.ServiceTests.test_no_results) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.004s
+
+OK

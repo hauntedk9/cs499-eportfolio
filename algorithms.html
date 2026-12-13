@@ -1,0 +1,838 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Algorithms and data structures | John Stone</title><link rel="stylesheet" href="style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap"><div class="eyebrow">CS 300 · Advising Assistance Program</div><h1>Algorithms and data structures</h1><p>John Stone · Computer Science · Southern New Hampshire University</p></div></header><nav aria-label="Portfolio navigation"><div><a href="index.html">Self-assessment</a><a href="code-review.html">Code review</a><a href="software.html">Software design</a><a href="algorithms.html">Algorithms</a><a href="database.html">Databases</a><a href="outcomes.html">Program outcomes</a></div></nav><main id="main"><article><h2>Enhancement narrative</h2><h3>Artifact description and origin</h3><p>I selected my CS 300 Advising Assistance Program, a C++ command-line application created during my SNHU data structures and algorithms coursework before CS 499. The original program reads course records from a catalog, uses a binary search tree to organize and retrieve courses, and lets users list courses or look up a course and its direct prerequisites. The original ProjectTwo.cpp is preserved as ProjectTwo_ORIGINAL.cpp; the enhanced source is provided separately.</p><h3>Justification and enhancement</h3><p>I chose this project because it demonstrates how a familiar academic application can become more useful through targeted algorithmic improvements. The enhanced program adds a hash-based course index using std::unordered_map and a directed prerequisite graph. Depth-first traversal discovers direct and indirect prerequisites and missing references are reported. Kahn’s topological sorting algorithm generates a prerequisite-respecting order, with a priority queue making the choice among eligible courses deterministic. Cycle detection identifies impossible plans and duplicate dependency edges are counted only once. The original binary search tree is retained for existing menu functions.</p><p>Hash lookup is expected to be O(1) on average, compared with the original tree’s lookup cost depending on its shape; the additional index consumes memory and hash lookup has a worst case. Graph traversal is O(V + E), where V is courses and E is prerequisite links. The priority queue adds logarithmic overhead in return for stable ordering. These are theoretical complexity comparisons, not measured speedups.</p><h3>Reflection and verification</h3><p>Enhancing the program taught me to distinguish between efficiency and correctness. A course with several prerequisite layers requires a dependency model rather than a simple direct lookup. I also needed to handle duplicate edges and missing courses while retaining original functionality. The final package includes eight passing C++ CLI integration tests covering transitive prerequisites, topological order, cycles, missing references, disconnected groups, duplicate prerequisites, unknown courses, and original course display. Synthetic catalogs are used; no large-catalog benchmark or institutional catalog validation was performed. Specific instructor feedback was not available in the recovered materials, so the documented edge cases and regression tests guide the final evaluation.</p><h3>Course outcome alignment</h3><p>Outcome 3 is the primary focus through data structure selection, graph algorithms, correctness, and trade-offs. Outcome 4 is demonstrated through C++17 standard-library tools and practical course planning. Outcome 2 is supported by readable instructions, documented complexity, and test evidence. Outcome 1 is supported by a course-ordering tool that could inform advising decisions; it is not evidence of real stakeholder adoption. Outcome 5 is partially supported by invalid-reference and cycle checks, which protect data integrity but are not comprehensive security controls.</p></article><section><h2>Source and verification</h2><div class="links"><a href="downloads/algorithms_artifact.zip">Download all source, tests, and setup files (ZIP)</a><a href="documents/Algorithms_Narrative.docx">Download narrative (Word)</a></div><details><summary>Original C++ source</summary><pre><code>#include &lt;algorithm&gt;
+#include &lt;cctype&gt;
+#include &lt;fstream&gt;
+#include &lt;iostream&gt;
+#include &lt;set&gt;
+#include &lt;sstream&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+
+using namespace std;
+
+// Represents one course in the catalog.
+struct Course {
+    string courseNumber;
+    string title;
+    vector&lt;string&gt; prerequisites;
+};
+
+// Binary Search Tree node used to store Course objects by course number.
+struct Node {
+    Course course;
+    Node* left;
+    Node* right;
+
+    explicit Node(const Course&amp; aCourse) : course(aCourse), left(nullptr), right(nullptr) {}
+};
+
+class BinarySearchTree {
+private:
+    Node* root;
+
+    void insert(Node*&amp; current, const Course&amp; course) {
+        if (current == nullptr) {
+            current = new Node(course);
+            return;
+        }
+
+        if (course.courseNumber &lt; current-&gt;course.courseNumber) {
+            insert(current-&gt;left, course);
+        }
+        else {
+            insert(current-&gt;right, course);
+        }
+    }
+
+    void inOrder(Node* current) const {
+        if (current == nullptr) {
+            return;
+        }
+
+        inOrder(current-&gt;left);
+        cout &lt;&lt; current-&gt;course.courseNumber &lt;&lt; &quot;, &quot; &lt;&lt; current-&gt;course.title &lt;&lt; endl;
+        inOrder(current-&gt;right);
+    }
+
+    Course* search(Node* current, const string&amp; courseNumber) const {
+        if (current == nullptr) {
+            return nullptr;
+        }
+
+        if (courseNumber == current-&gt;course.courseNumber) {
+            return &amp;(current-&gt;course);
+        }
+
+        if (courseNumber &lt; current-&gt;course.courseNumber) {
+            return search(current-&gt;left, courseNumber);
+        }
+
+        return search(current-&gt;right, courseNumber);
+    }
+
+    void destroy(Node* current) {
+        if (current == nullptr) {
+            return;
+        }
+
+        destroy(current-&gt;left);
+        destroy(current-&gt;right);
+        delete current;
+    }
+
+public:
+    BinarySearchTree() : root(nullptr) {}
+
+    ~BinarySearchTree() {
+        clear();
+    }
+
+    void insert(const Course&amp; course) {
+        insert(root, course);
+    }
+
+    Course* search(const string&amp; courseNumber) const {
+        return search(root, courseNumber);
+    }
+
+    void printInOrder() const {
+        inOrder(root);
+    }
+
+    bool isEmpty() const {
+        return root == nullptr;
+    }
+
+    void clear() {
+        destroy(root);
+        root = nullptr;
+    }
+};
+
+string trim(const string&amp; text) {
+    size_t start = 0;
+    while (start &lt; text.size() &amp;&amp; isspace(static_cast&lt;unsigned char&gt;(text[start]))) {
+        ++start;
+    }
+
+    size_t end = text.size();
+    while (end &gt; start &amp;&amp; isspace(static_cast&lt;unsigned char&gt;(text[end - 1]))) {
+        --end;
+    }
+
+    return text.substr(start, end - start);
+}
+
+string toUpperCase(string text) {
+    transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) {
+        return static_cast&lt;char&gt;(toupper(ch));
+    });
+    return text;
+}
+
+vector&lt;string&gt; splitCsvLine(const string&amp; line) {
+    vector&lt;string&gt; tokens;
+    string token;
+    stringstream stream(line);
+
+    while (getline(stream, token, &#x27;,&#x27;)) {
+        tokens.push_back(trim(token));
+    }
+
+    return tokens;
+}
+
+bool loadCoursesFromFile(const string&amp; fileName, BinarySearchTree&amp; courseTree) {
+    ifstream inputFile(fileName);
+
+    if (!inputFile.is_open()) {
+        cout &lt;&lt; &quot;Error: Could not open file &#x27;&quot; &lt;&lt; fileName &lt;&lt; &quot;&#x27;.&quot; &lt;&lt; endl;
+        return false;
+    }
+
+    vector&lt;Course&gt; parsedCourses;
+    set&lt;string&gt; courseNumbers;
+    string line;
+    int lineNumber = 0;
+    int skippedLines = 0;
+
+    // Read and validate each line from the input file.
+    while (getline(inputFile, line)) {
+        ++lineNumber;
+
+        if (trim(line).empty()) {
+            continue;
+        }
+
+        vector&lt;string&gt; tokens = splitCsvLine(line);
+
+        // Expected minimum format: courseNumber,title
+        if (tokens.size() &lt; 2) {
+            cout &lt;&lt; &quot;Warning: Skipping malformed line &quot; &lt;&lt; lineNumber &lt;&lt; &quot;.&quot; &lt;&lt; endl;
+            ++skippedLines;
+            continue;
+        }
+
+        Course course;
+        course.courseNumber = toUpperCase(tokens[0]);
+        course.title = tokens[1];
+
+        if (course.courseNumber.empty() || course.title.empty()) {
+            cout &lt;&lt; &quot;Warning: Skipping invalid line &quot; &lt;&lt; lineNumber
+                 &lt;&lt; &quot; because a required field is missing.&quot; &lt;&lt; endl;
+            ++skippedLines;
+            continue;
+        }
+
+        if (courseNumbers.count(course.courseNumber) &gt; 0) {
+            cout &lt;&lt; &quot;Warning: Duplicate course number found on line &quot; &lt;&lt; lineNumber
+                 &lt;&lt; &quot;. Skipping duplicate entry for &quot; &lt;&lt; course.courseNumber &lt;&lt; &quot;.&quot; &lt;&lt; endl;
+            ++skippedLines;
+            continue;
+        }
+
+        for (size_t i = 2; i &lt; tokens.size(); ++i) {
+            if (!tokens[i].empty()) {
+                course.prerequisites.push_back(toUpperCase(tokens[i]));
+            }
+        }
+
+        parsedCourses.push_back(course);
+        courseNumbers.insert(course.courseNumber);
+    }
+
+    inputFile.close();
+
+    // Start fresh each time the file is loaded.
+    courseTree.clear();
+
+    // Insert validated courses into the tree.
+    for (const Course&amp; course : parsedCourses) {
+        courseTree.insert(course);
+    }
+
+    // Report prerequisite references that do not exist in the file.
+    for (const Course&amp; course : parsedCourses) {
+        for (const string&amp; prerequisite : course.prerequisites) {
+            if (courseNumbers.count(prerequisite) == 0) {
+                cout &lt;&lt; &quot;Warning: &quot; &lt;&lt; course.courseNumber &lt;&lt; &quot; references missing prerequisite &quot;
+                     &lt;&lt; prerequisite &lt;&lt; &quot;.&quot; &lt;&lt; endl;
+            }
+        }
+    }
+
+    cout &lt;&lt; parsedCourses.size() &lt;&lt; &quot; courses loaded successfully.&quot; &lt;&lt; endl;
+    if (skippedLines &gt; 0) {
+        cout &lt;&lt; skippedLines &lt;&lt; &quot; line(s) were skipped due to errors.&quot; &lt;&lt; endl;
+    }
+
+    return true;
+}
+
+void printCourseInformation(const BinarySearchTree&amp; courseTree, const string&amp; enteredCourseNumber) {
+    string courseNumber = toUpperCase(trim(enteredCourseNumber));
+    Course* course = courseTree.search(courseNumber);
+
+    if (course == nullptr) {
+        cout &lt;&lt; &quot;Course &quot; &lt;&lt; courseNumber &lt;&lt; &quot; was not found.&quot; &lt;&lt; endl;
+        return;
+    }
+
+    cout &lt;&lt; course-&gt;courseNumber &lt;&lt; &quot;, &quot; &lt;&lt; course-&gt;title &lt;&lt; endl;
+
+    if (course-&gt;prerequisites.empty()) {
+        cout &lt;&lt; &quot;Prerequisites: None&quot; &lt;&lt; endl;
+        return;
+    }
+
+    cout &lt;&lt; &quot;Prerequisites: &quot;;
+    for (size_t i = 0; i &lt; course-&gt;prerequisites.size(); ++i) {
+        const string&amp; prerequisiteNumber = course-&gt;prerequisites[i];
+        Course* prerequisiteCourse = courseTree.search(prerequisiteNumber);
+
+        if (prerequisiteCourse != nullptr) {
+            cout &lt;&lt; prerequisiteCourse-&gt;courseNumber &lt;&lt; &quot;, &quot; &lt;&lt; prerequisiteCourse-&gt;title;
+        }
+        else {
+            cout &lt;&lt; prerequisiteNumber;
+        }
+
+        if (i &lt; course-&gt;prerequisites.size() - 1) {
+            cout &lt;&lt; &quot;; &quot;;
+        }
+    }
+
+    cout &lt;&lt; endl;
+}
+
+void printMenu() {
+    cout &lt;&lt; endl;
+    cout &lt;&lt; &quot;Menu:&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  1. Load Data Structure&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  2. Print Course List&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  3. Print Course&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  9. Exit&quot; &lt;&lt; endl;
+    cout &lt;&lt; endl;
+    cout &lt;&lt; &quot;What would you like to do? &quot;;
+}
+
+int main() {
+    BinarySearchTree courseTree;
+    int userChoice = 0;
+
+    cout &lt;&lt; &quot;Welcome to the course planner.&quot; &lt;&lt; endl;
+
+    while (userChoice != 9) {
+        printMenu();
+
+        if (!(cin &gt;&gt; userChoice)) {
+            cin.clear();
+            cin.ignore(1000, &#x27;\n&#x27;);
+            cout &lt;&lt; &quot;Error: Please enter a valid menu option.&quot; &lt;&lt; endl;
+            continue;
+        }
+
+        cin.ignore(1000, &#x27;\n&#x27;);
+
+        switch (userChoice) {
+        case 1: {
+            string fileName;
+            cout &lt;&lt; &quot;Enter the file name: &quot;;
+            getline(cin, fileName);
+            fileName = trim(fileName);
+
+            if (fileName.empty()) {
+                cout &lt;&lt; &quot;Error: File name cannot be blank.&quot; &lt;&lt; endl;
+            }
+            else {
+                loadCoursesFromFile(fileName, courseTree);
+            }
+            break;
+        }
+        case 2:
+            if (courseTree.isEmpty()) {
+                cout &lt;&lt; &quot;Error: Please load the course data first.&quot; &lt;&lt; endl;
+            }
+            else {
+                cout &lt;&lt; endl;
+                cout &lt;&lt; &quot;Here is a sample schedule:&quot; &lt;&lt; endl;
+                courseTree.printInOrder();
+            }
+            break;
+        case 3: {
+            if (courseTree.isEmpty()) {
+                cout &lt;&lt; &quot;Error: Please load the course data first.&quot; &lt;&lt; endl;
+                break;
+            }
+
+            string courseNumber;
+            cout &lt;&lt; &quot;What course do you want to know about? &quot;;
+            getline(cin, courseNumber);
+            cout &lt;&lt; endl;
+            printCourseInformation(courseTree, courseNumber);
+            break;
+        }
+        case 9:
+            cout &lt;&lt; &quot;Thank you for using the course planner!&quot; &lt;&lt; endl;
+            break;
+        default:
+            cout &lt;&lt; userChoice &lt;&lt; &quot; is not a valid option.&quot; &lt;&lt; endl;
+            break;
+        }
+    }
+
+    return 0;
+}
+</code></pre></details><details><summary>Enhanced C++ source</summary><pre><code>#include &lt;algorithm&gt;
+#include &lt;cctype&gt;
+#include &lt;fstream&gt;
+#include &lt;iostream&gt;
+#include &lt;set&gt;
+#include &lt;sstream&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+#include &lt;unordered_map&gt;
+#include &lt;unordered_set&gt;
+#include &lt;queue&gt;
+#include &lt;functional&gt;
+
+using namespace std;
+
+// Represents one course in the catalog.
+struct Course {
+    string courseNumber;
+    string title;
+    vector&lt;string&gt; prerequisites;
+};
+
+// Binary Search Tree node used to store Course objects by course number.
+struct Node {
+    Course course;
+    Node* left;
+    Node* right;
+
+    explicit Node(const Course&amp; aCourse) : course(aCourse), left(nullptr), right(nullptr) {}
+};
+
+class BinarySearchTree {
+private:
+    Node* root;
+
+    void insert(Node*&amp; current, const Course&amp; course) {
+        if (current == nullptr) {
+            current = new Node(course);
+            return;
+        }
+
+        if (course.courseNumber &lt; current-&gt;course.courseNumber) {
+            insert(current-&gt;left, course);
+        }
+        else {
+            insert(current-&gt;right, course);
+        }
+    }
+
+    void inOrder(Node* current) const {
+        if (current == nullptr) {
+            return;
+        }
+
+        inOrder(current-&gt;left);
+        cout &lt;&lt; current-&gt;course.courseNumber &lt;&lt; &quot;, &quot; &lt;&lt; current-&gt;course.title &lt;&lt; endl;
+        inOrder(current-&gt;right);
+    }
+
+    Course* search(Node* current, const string&amp; courseNumber) const {
+        if (current == nullptr) {
+            return nullptr;
+        }
+
+        if (courseNumber == current-&gt;course.courseNumber) {
+            return &amp;(current-&gt;course);
+        }
+
+        if (courseNumber &lt; current-&gt;course.courseNumber) {
+            return search(current-&gt;left, courseNumber);
+        }
+
+        return search(current-&gt;right, courseNumber);
+    }
+
+    void destroy(Node* current) {
+        if (current == nullptr) {
+            return;
+        }
+
+        destroy(current-&gt;left);
+        destroy(current-&gt;right);
+        delete current;
+    }
+
+public:
+    BinarySearchTree() : root(nullptr) {}
+
+    ~BinarySearchTree() {
+        clear();
+    }
+
+    void insert(const Course&amp; course) {
+        insert(root, course);
+    }
+
+    Course* search(const string&amp; courseNumber) const {
+        return search(root, courseNumber);
+    }
+
+    void printInOrder() const {
+        inOrder(root);
+    }
+
+    bool isEmpty() const {
+        return root == nullptr;
+    }
+
+    void clear() {
+        destroy(root);
+        root = nullptr;
+    }
+};
+
+string trim(const string&amp; text) {
+    size_t start = 0;
+    while (start &lt; text.size() &amp;&amp; isspace(static_cast&lt;unsigned char&gt;(text[start]))) {
+        ++start;
+    }
+
+    size_t end = text.size();
+    while (end &gt; start &amp;&amp; isspace(static_cast&lt;unsigned char&gt;(text[end - 1]))) {
+        --end;
+    }
+
+    return text.substr(start, end - start);
+}
+
+string toUpperCase(string text) {
+    transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) {
+        return static_cast&lt;char&gt;(toupper(ch));
+    });
+    return text;
+}
+
+
+// Enhancement: a hash index + directed prerequisite graph, rebuilt after loading.
+// The index gives expected O(1) lookup instead of walking the original BST.
+class PrerequisiteGraph {
+    unordered_map&lt;string, Course&gt; index;
+    unordered_map&lt;string, vector&lt;string&gt;&gt; dependents;
+public:
+    void rebuild(const vector&lt;Course&gt;&amp; courses) {
+        index.clear(); dependents.clear();
+        for (const auto&amp; course : courses) index[course.courseNumber] = course;
+        for (const auto&amp; course : courses)
+            for (const auto&amp; pre : course.prerequisites)
+                if (index.count(pre)) dependents[pre].push_back(course.courseNumber);
+    }
+    const Course* find(const string&amp; id) const {
+        auto it = index.find(toUpperCase(trim(id)));
+        return it == index.end() ? nullptr : &amp;it-&gt;second;
+    }
+    bool validate(string&amp; error) const {
+        for (const auto&amp; pair : index)
+            for (const auto&amp; pre : pair.second.prerequisites)
+                if (!index.count(pre)) {
+                    error = &quot;Missing prerequisite &quot; + pre + &quot; referenced by &quot; + pair.first;
+                    return false;
+                }
+        vector&lt;string&gt; order;
+        if (!topologicalOrder(order)) { error = &quot;Prerequisite cycle detected&quot;; return false; }
+        return true;
+    }
+    bool topologicalOrder(vector&lt;string&gt;&amp; order) const {
+        order.clear();
+        unordered_map&lt;string,size_t&gt; indegree;
+        for (const auto&amp; pair : index) indegree[pair.first] = 0;
+        for (const auto&amp; pair : index) {
+            unordered_set&lt;string&gt; unique(pair.second.prerequisites.begin(), pair.second.prerequisites.end());
+            for (const auto&amp; pre : unique) if (index.count(pre)) ++indegree[pair.first];
+        }
+        // Min-heap makes the result deterministic across unordered_map iteration orders.
+        priority_queue&lt;string,vector&lt;string&gt;,greater&lt;string&gt;&gt; ready;
+        for (const auto&amp; pair : indegree) if (!pair.second) ready.push(pair.first);
+        while (!ready.empty()) {
+            string id=ready.top();ready.pop();order.push_back(id);
+            auto it=dependents.find(id);
+            if (it != dependents.end()) {
+                unordered_set&lt;string&gt; unique(it-&gt;second.begin(), it-&gt;second.end());
+                for (const auto&amp; child : unique) if (--indegree[child] == 0) ready.push(child);
+            }
+        }
+        return order.size() == index.size();
+    }
+    bool allPrerequisites(const string&amp; requested, vector&lt;string&gt;&amp; result, string&amp; error) const {
+        result.clear();
+        string id=toUpperCase(trim(requested));
+        if (!index.count(id)) {error=&quot;Unknown course: &quot; + id;return false;}
+        unordered_map&lt;string,int&gt; mark;
+        function&lt;bool(const string&amp;)&gt; dfs = [&amp;](const string&amp; current) -&gt; bool {
+            if (mark[current] == 1) {error=&quot;Cycle detected at &quot; + current;return false;}
+            if (mark[current] == 2) return true;
+            mark[current]=1;
+            for (const auto&amp; pre : index.at(current).prerequisites) {
+                if (!index.count(pre)) {error=&quot;Missing prerequisite &quot; + pre;return false;}
+                if (!dfs(pre)) return false;
+            }
+            mark[current]=2;
+            if (current != id) result.push_back(current);
+            return true;
+        };
+        return dfs(id);
+    }
+};
+
+vector&lt;string&gt; splitCsvLine(const string&amp; line) {
+    vector&lt;string&gt; tokens;
+    string token;
+    stringstream stream(line);
+
+    while (getline(stream, token, &#x27;,&#x27;)) {
+        tokens.push_back(trim(token));
+    }
+
+    return tokens;
+}
+
+bool loadCoursesFromFile(const string&amp; fileName, BinarySearchTree&amp; courseTree, PrerequisiteGraph&amp; graph) {
+    ifstream inputFile(fileName);
+
+    if (!inputFile.is_open()) {
+        cout &lt;&lt; &quot;Error: Could not open file &#x27;&quot; &lt;&lt; fileName &lt;&lt; &quot;&#x27;.&quot; &lt;&lt; endl;
+        return false;
+    }
+
+    vector&lt;Course&gt; parsedCourses;
+    set&lt;string&gt; courseNumbers;
+    string line;
+    int lineNumber = 0;
+    int skippedLines = 0;
+
+    // Read and validate each line from the input file.
+    while (getline(inputFile, line)) {
+        ++lineNumber;
+
+        if (trim(line).empty()) {
+            continue;
+        }
+
+        vector&lt;string&gt; tokens = splitCsvLine(line);
+
+        // Expected minimum format: courseNumber,title
+        if (tokens.size() &lt; 2) {
+            cout &lt;&lt; &quot;Warning: Skipping malformed line &quot; &lt;&lt; lineNumber &lt;&lt; &quot;.&quot; &lt;&lt; endl;
+            ++skippedLines;
+            continue;
+        }
+
+        Course course;
+        course.courseNumber = toUpperCase(tokens[0]);
+        course.title = tokens[1];
+
+        if (course.courseNumber.empty() || course.title.empty()) {
+            cout &lt;&lt; &quot;Warning: Skipping invalid line &quot; &lt;&lt; lineNumber
+                 &lt;&lt; &quot; because a required field is missing.&quot; &lt;&lt; endl;
+            ++skippedLines;
+            continue;
+        }
+
+        if (courseNumbers.count(course.courseNumber) &gt; 0) {
+            cout &lt;&lt; &quot;Warning: Duplicate course number found on line &quot; &lt;&lt; lineNumber
+                 &lt;&lt; &quot;. Skipping duplicate entry for &quot; &lt;&lt; course.courseNumber &lt;&lt; &quot;.&quot; &lt;&lt; endl;
+            ++skippedLines;
+            continue;
+        }
+
+        for (size_t i = 2; i &lt; tokens.size(); ++i) {
+            if (!tokens[i].empty()) {
+                course.prerequisites.push_back(toUpperCase(tokens[i]));
+            }
+        }
+
+        parsedCourses.push_back(course);
+        courseNumbers.insert(course.courseNumber);
+    }
+
+    inputFile.close();
+
+    // Start fresh each time the file is loaded.
+    courseTree.clear();
+
+    // Insert validated courses into the tree.
+    for (const Course&amp; course : parsedCourses) {
+        courseTree.insert(course);
+    }
+
+    graph.rebuild(parsedCourses);
+
+    // Report prerequisite references that do not exist in the file.
+    for (const Course&amp; course : parsedCourses) {
+        for (const string&amp; prerequisite : course.prerequisites) {
+            if (courseNumbers.count(prerequisite) == 0) {
+                cout &lt;&lt; &quot;Warning: &quot; &lt;&lt; course.courseNumber &lt;&lt; &quot; references missing prerequisite &quot;
+                     &lt;&lt; prerequisite &lt;&lt; &quot;.&quot; &lt;&lt; endl;
+            }
+        }
+    }
+
+    cout &lt;&lt; parsedCourses.size() &lt;&lt; &quot; courses loaded successfully.&quot; &lt;&lt; endl;
+    if (skippedLines &gt; 0) {
+        cout &lt;&lt; skippedLines &lt;&lt; &quot; line(s) were skipped due to errors.&quot; &lt;&lt; endl;
+    }
+
+    return true;
+}
+
+void printCourseInformation(const BinarySearchTree&amp; courseTree, const string&amp; enteredCourseNumber) {
+    string courseNumber = toUpperCase(trim(enteredCourseNumber));
+    Course* course = courseTree.search(courseNumber);
+
+    if (course == nullptr) {
+        cout &lt;&lt; &quot;Course &quot; &lt;&lt; courseNumber &lt;&lt; &quot; was not found.&quot; &lt;&lt; endl;
+        return;
+    }
+
+    cout &lt;&lt; course-&gt;courseNumber &lt;&lt; &quot;, &quot; &lt;&lt; course-&gt;title &lt;&lt; endl;
+
+    if (course-&gt;prerequisites.empty()) {
+        cout &lt;&lt; &quot;Prerequisites: None&quot; &lt;&lt; endl;
+        return;
+    }
+
+    cout &lt;&lt; &quot;Prerequisites: &quot;;
+    for (size_t i = 0; i &lt; course-&gt;prerequisites.size(); ++i) {
+        const string&amp; prerequisiteNumber = course-&gt;prerequisites[i];
+        Course* prerequisiteCourse = courseTree.search(prerequisiteNumber);
+
+        if (prerequisiteCourse != nullptr) {
+            cout &lt;&lt; prerequisiteCourse-&gt;courseNumber &lt;&lt; &quot;, &quot; &lt;&lt; prerequisiteCourse-&gt;title;
+        }
+        else {
+            cout &lt;&lt; prerequisiteNumber;
+        }
+
+        if (i &lt; course-&gt;prerequisites.size() - 1) {
+            cout &lt;&lt; &quot;; &quot;;
+        }
+    }
+
+    cout &lt;&lt; endl;
+}
+
+void printMenu() {
+    cout &lt;&lt; endl;
+    cout &lt;&lt; &quot;Menu:&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  1. Load Data Structure&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  2. Print Course List&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  3. Print Course&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  4. Show All Prerequisites&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  5. Show Valid Course Order&quot; &lt;&lt; endl;
+    cout &lt;&lt; &quot;  9. Exit&quot; &lt;&lt; endl;
+    cout &lt;&lt; endl;
+    cout &lt;&lt; &quot;What would you like to do? &quot;;
+}
+
+int main() {
+    BinarySearchTree courseTree;
+    PrerequisiteGraph graph;
+    int userChoice = 0;
+
+    cout &lt;&lt; &quot;Welcome to the course planner.&quot; &lt;&lt; endl;
+
+    while (userChoice != 9) {
+        printMenu();
+
+        if (!(cin &gt;&gt; userChoice)) {
+            cin.clear();
+            cin.ignore(1000, &#x27;\n&#x27;);
+            cout &lt;&lt; &quot;Error: Please enter a valid menu option.&quot; &lt;&lt; endl;
+            continue;
+        }
+
+        cin.ignore(1000, &#x27;\n&#x27;);
+
+        switch (userChoice) {
+        case 1: {
+            string fileName;
+            cout &lt;&lt; &quot;Enter the file name: &quot;;
+            getline(cin, fileName);
+            fileName = trim(fileName);
+
+            if (fileName.empty()) {
+                cout &lt;&lt; &quot;Error: File name cannot be blank.&quot; &lt;&lt; endl;
+            }
+            else {
+                loadCoursesFromFile(fileName, courseTree, graph);
+            }
+            break;
+        }
+        case 2:
+            if (courseTree.isEmpty()) {
+                cout &lt;&lt; &quot;Error: Please load the course data first.&quot; &lt;&lt; endl;
+            }
+            else {
+                cout &lt;&lt; endl;
+                cout &lt;&lt; &quot;Here is a sample schedule:&quot; &lt;&lt; endl;
+                courseTree.printInOrder();
+            }
+            break;
+        case 3: {
+            if (courseTree.isEmpty()) {
+                cout &lt;&lt; &quot;Error: Please load the course data first.&quot; &lt;&lt; endl;
+                break;
+            }
+
+            string courseNumber;
+            cout &lt;&lt; &quot;What course do you want to know about? &quot;;
+            getline(cin, courseNumber);
+            cout &lt;&lt; endl;
+            printCourseInformation(courseTree, courseNumber);
+            break;
+        }
+        case 4: {
+            if (courseTree.isEmpty()) {cout &lt;&lt; &quot;Load courses first.&quot; &lt;&lt; endl;break;}
+            string id;cout &lt;&lt; &quot;Course number: &quot;;getline(cin,id);
+            vector&lt;string&gt; prerequisites;string error;
+            if (!graph.allPrerequisites(id,prerequisites,error)) cout &lt;&lt; &quot;Error: &quot; &lt;&lt; error &lt;&lt; endl;
+            else {
+                cout &lt;&lt; &quot;All prerequisites for &quot; &lt;&lt; toUpperCase(trim(id)) &lt;&lt; &quot;:&quot; &lt;&lt; endl;
+                if (prerequisites.empty()) cout &lt;&lt; &quot;None&quot; &lt;&lt; endl;
+                for (const auto&amp; pre : prerequisites) {
+                    const Course* c=graph.find(pre);
+                    cout &lt;&lt; pre &lt;&lt; &quot;, &quot; &lt;&lt; (c?c-&gt;title:&quot;Unknown&quot;) &lt;&lt; endl;
+                }
+            }
+            break;
+        }
+        case 5: {
+            if (courseTree.isEmpty()) {cout &lt;&lt; &quot;Load courses first.&quot; &lt;&lt; endl;break;}
+            string error;vector&lt;string&gt; order;
+            if (!graph.validate(error)) cout &lt;&lt; &quot;Error: &quot; &lt;&lt; error &lt;&lt; endl;
+            else if (graph.topologicalOrder(order)) {
+                cout &lt;&lt; &quot;Valid course order:&quot; &lt;&lt; endl;
+                for (const auto&amp; id : order) cout &lt;&lt; id &lt;&lt; &quot;, &quot; &lt;&lt; graph.find(id)-&gt;title &lt;&lt; endl;
+            }
+            break;
+        }
+        case 9:
+            cout &lt;&lt; &quot;Thank you for using the course planner!&quot; &lt;&lt; endl;
+            break;
+        default:
+            cout &lt;&lt; userChoice &lt;&lt; &quot; is not a valid option.&quot; &lt;&lt; endl;
+            break;
+        }
+    }
+
+    return 0;
+}
+</code></pre></details><details><summary>Setup instructions and limitations</summary><pre><code># CS 499 Milestone Three — Algorithms and Data Structures
+
+This is the CS 300 Advising Assistance Program selected in the user&#x27;s CS 499 Module One enhancement plan.
+
+## Contents
+- `ProjectTwo_ORIGINAL.cpp` — unchanged original SNHU artifact recovered from user&#x27;s saved source.
+- `ProjectTwo_ENHANCED.cpp` — original BST-driven menu plus a prerequisite graph / hash index, transitive prerequisite discovery, missing prerequisite and cycle detection, and deterministic course ordering.
+- `test_advising.py` — automated CLI integration tests.
+- `sample_*.csv` — synthetic demonstration/test fixtures, NOT original SNHU course catalog data.
+
+## Run
+With a C++17 compiler (g++), from this directory:
+
+```bash
+g++ -std=c++17 -Wall -Wextra -pedantic ProjectTwo_ENHANCED.cpp -o advising
+./advising
+```
+
+On Windows, compile with a C++17-capable IDE/compiler and run the produced executable. To exercise the sample data, select menu option 1 and enter `sample_courses.csv`, then option 4 and `CS400` to view direct/indirect prerequisites, or option 5 to see a valid course order. Use `sample_cycle.csv` or `sample_missing.csv` to see validation errors.
+
+To execute tests:
+
+```bash
+python -m unittest discover -v
+```
+
+## Design and trade-offs
+The original binary search tree remains in place for existing user-facing features. An unordered_map permits expected average O(1) indexed lookup, at the cost of additional memory and worst-case lookup degradation under pathological hashing. Graph construction is O(V+E) expected, prerequisite traversal O(V+E), and Kahn topological ordering with a priority queue O((V+E) log V) as a conservative bound (more precisely O(V+E + (V+E) log V)); the priority queue produces deterministic alphabetical output. Duplicate prerequisite edges are counted once when calculating indegrees.
+
+## Limitations
+Tests verify the command-line program with synthetic data, not the institutional course catalog. The application loads CSV using simple comma splitting, not full quoted-field CSV parsing. There are no empirical large-scale timing benchmarks included; complexity statements describe algorithmic behavior, not measured speedups.
+</code></pre></details><details><summary>Final test log</summary><pre><code>test_cycle (test_advising.AdvisingTests.test_cycle) ... ok
+test_disconnected_graphs (test_advising.AdvisingTests.test_disconnected_graphs) ... ok
+test_missing (test_advising.AdvisingTests.test_missing) ... ok
+test_original_course_display (test_advising.AdvisingTests.test_original_course_display) ... ok
+test_repeated_prerequisite_not_double_counted (test_advising.AdvisingTests.test_repeated_prerequisite_not_double_counted) ... ok
+test_topological_order (test_advising.AdvisingTests.test_topological_order) ... ok
+test_transitive_prerequisites (test_advising.AdvisingTests.test_transitive_prerequisites) ... ok
+test_unknown_course_handling (test_advising.AdvisingTests.test_unknown_course_handling) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 1.245s
+
+OK
+</code></pre></details></section></main><footer>John Stone · CS 499 capstone · December 2026</footer></body></html>

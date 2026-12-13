@@ -1,0 +1,19 @@
+test_build_allowlisted_query (test_animal_analytics.AnalyticsTests.test_build_allowlisted_query) ... ok
+test_empty_value_rejected (test_animal_analytics.AnalyticsTests.test_empty_value_rejected) ... ok
+test_explain (test_animal_analytics.AnalyticsTests.test_explain) ... ok
+test_invalid_group_rejected (test_animal_analytics.AnalyticsTests.test_invalid_group_rejected) ... ok
+test_pipeline (test_animal_analytics.AnalyticsTests.test_pipeline) ... ok
+test_regex_injection_escaped (test_animal_analytics.AnalyticsTests.test_regex_injection_escaped) ... ok
+test_search_limit (test_animal_analytics.AnalyticsTests.test_search_limit) ... ok
+test_summary_and_indices (test_animal_analytics.AnalyticsTests.test_summary_and_indices) ... ok
+test_unknown_field_rejected (test_animal_analytics.AnalyticsTests.test_unknown_field_rejected) ... ok
+test_age_summary_boundaries_and_unknown (test_final_polish.FinalPolishTests.test_age_summary_boundaries_and_unknown) ... ok
+test_age_summary_matches_validated_filters (test_final_polish.FinalPolishTests.test_age_summary_matches_validated_filters) ... ok
+test_age_summary_rejects_unsafe_field (test_final_polish.FinalPolishTests.test_age_summary_rejects_unsafe_field) ... ok
+test_age_summary_uses_aggregation (test_final_polish.FinalPolishTests.test_age_summary_uses_aggregation) ... ok
+test_boolean_limits_rejected (test_final_polish.FinalPolishTests.test_boolean_limits_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.001s
+
+OK

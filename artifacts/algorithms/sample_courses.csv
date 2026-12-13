@@ -1,0 +1,5 @@
+CS100,Introduction to Programming
+CS200,Intermediate Programming,CS100
+CS250,Software Development,CS100
+CS300,Data Structures,CS200,CS250
+CS400,Capstone,CS300

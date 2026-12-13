@@ -1,0 +1,13 @@
+test_cycle (test_advising.AdvisingTests.test_cycle) ... ok
+test_disconnected_graphs (test_advising.AdvisingTests.test_disconnected_graphs) ... ok
+test_missing (test_advising.AdvisingTests.test_missing) ... ok
+test_original_course_display (test_advising.AdvisingTests.test_original_course_display) ... ok
+test_repeated_prerequisite_not_double_counted (test_advising.AdvisingTests.test_repeated_prerequisite_not_double_counted) ... ok
+test_topological_order (test_advising.AdvisingTests.test_topological_order) ... ok
+test_transitive_prerequisites (test_advising.AdvisingTests.test_transitive_prerequisites) ... ok
+test_unknown_course_handling (test_advising.AdvisingTests.test_unknown_course_handling) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 1.245s
+
+OK

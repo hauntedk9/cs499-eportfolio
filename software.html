@@ -1,0 +1,376 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Software design and engineering | John Stone</title><link rel="stylesheet" href="style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap"><div class="eyebrow">CS 340 · Animal Shelter Dashboard</div><h1>Software design and engineering</h1><p>John Stone · Computer Science · Southern New Hampshire University</p></div></header><nav aria-label="Portfolio navigation"><div><a href="index.html">Self-assessment</a><a href="code-review.html">Code review</a><a href="software.html">Software design</a><a href="algorithms.html">Algorithms</a><a href="database.html">Databases</a><a href="outcomes.html">Program outcomes</a></div></nav><main id="main"><article><h2>Enhancement narrative</h2><h3>Artifact description and origin</h3><p>The selected artifact is the Grazioso Salvare Animal Shelter Dashboard developed during CS 340: Advanced Programming Concepts at Southern New Hampshire University, prior to CS 499. The original project combined a Python Dash interface and a MongoDB CRUD module to display and filter Austin Animal Center animal records for rescue-related searches. The original animal_shelter.py CRUD source is preserved in the portfolio. The original dashboard notebook is unavailable, so the enhanced app is a replacement dashboard based on the original project requirements, not a verified line-by-line refactor of the notebook.</p><h3>Justification and enhancement</h3><p>I selected this artifact because it connects user interface design, business logic, and persistent data in a realistic decision-support application. The enhancement separates the Dash presentation layer from the AnimalService and repository adapters. Typed filters validate breed, animal type, sex, and age ranges, while named JSON presets allow a user to save and reuse searches. The dashboard presents matching results in a sortable table and geographic view when coordinates are available, and handles empty results and sanitized error messages. A memory repository with four synthetic records supports demonstration without a database; a MongoDB repository provides the intended production data-access path.</p><p>This approach demonstrates modular architecture, separation of concerns, validation, persistence, and defensive error handling. It makes service behavior testable without coupling every test to the UI or a live database. The 500-row query bound limits payload size but does not replace server-side pagination. Local presets are appropriate for a single-user demonstration; authenticated, per-user storage would be needed in a multi-user deployment.</p><h3>Reflection and verification</h3><p>The most important lesson was that improving software is not simply adding functionality; it is deciding where responsibilities belong. Designing for errors and empty results helped me consider the experience of rescue staff, not just the successful path. I used automated tests to check matching results, invalid input, regex escaping, empty searches, preset persistence, and backend failure without leaking details. All 11 unit tests passed in the final rerun. Browser interaction and live MongoDB integration were not tested, and the original notebook is still missing. I would prioritize those checks and incorporate any instructor feedback before production use; specific instructor feedback was not available in the recovered materials.</p><h3>Course outcome alignment</h3><p>Outcome 1 is supported by decision-oriented filters, reusable presets, and clear results for rescue staff. Outcome 2 is supported by the documented architecture, setup instructions, narrative, and visual interface. Outcome 3 is supported by validation, bounded result sets, and the trade-offs of layered architecture. Outcome 4 is demonstrated by Python, Dash, repository adapters, and testable service design. Outcome 5 is supported by escaped search values, constrained input, sanitized errors, and environment-based configuration. The tests verify service logic; they do not establish full stakeholder acceptance or production security.</p></article><section><h2>Source and verification</h2><div class="links"><a href="downloads/software_artifact.zip">Download all source, tests, and setup files (ZIP)</a><a href="documents/Software_Design_Narrative.docx">Download narrative (Word)</a></div><details><summary>Original CRUD source</summary><pre><code>&quot;&quot;&quot;
+animal_shelter.py
+
+Reusable CRUD module for the CS 340 Grazioso Salvare Project One assignment.
+This module connects to MongoDB and provides Create, Read, Update, and Delete
+operations for the Austin Animal Center animal shelter database.
+&quot;&quot;&quot;
+
+from typing import Any, Dict, List, Optional
+
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
+
+
+class AnimalShelter:
+    &quot;&quot;&quot;CRUD operations for the Austin Animal Center MongoDB collection.&quot;&quot;&quot;
+
+    def __init__(
+        self,
+        username: str,
+        password: str,
+        host: str = &quot;localhost&quot;,
+        port: int = 27017,
+        database: str = &quot;aac&quot;,
+        collection: str = &quot;animals&quot;,
+        auth_source: str = &quot;aac&quot;,
+    ) -&gt; None:
+        &quot;&quot;&quot;
+        Initialize a connection to the MongoDB database and collection.
+
+        Args:
+            username: MongoDB username, such as &#x27;aacuser&#x27;.
+            password: MongoDB password for the user.
+            host: MongoDB host name or IP address.
+            port: MongoDB port number.
+            database: Name of the MongoDB database.
+            collection: Name of the collection in the database.
+            auth_source: Database used to authenticate the user.
+        &quot;&quot;&quot;
+        self.username = username
+        self.password = password
+        self.host = host
+        self.port = port
+        self.database_name = database
+        self.collection_name = collection
+        self.auth_source = auth_source
+
+        connection_string = (
+            f&quot;mongodb://{self.username}:{self.password}@{self.host}:{self.port}/&quot;
+            f&quot;?authSource={self.auth_source}&quot;
+        )
+
+        self.client = MongoClient(connection_string)
+        self.database = self.client[self.database_name]
+        self.collection = self.database[self.collection_name]
+
+    def create(self, data: Dict[str, Any]) -&gt; bool:
+        &quot;&quot;&quot;
+        Insert one document into the collection.
+
+        Args:
+            data: Dictionary containing the key/value pairs for the document.
+
+        Returns:
+            True when the insert succeeds; False otherwise.
+        &quot;&quot;&quot;
+        if not data or not isinstance(data, dict):
+            return False
+
+        try:
+            result = self.collection.insert_one(data)
+            return result.acknowledged
+        except PyMongoError:
+            return False
+
+    def read(self, query: Optional[Dict[str, Any]] = None) -&gt; List[Dict[str, Any]]:
+        &quot;&quot;&quot;
+        Find documents in the collection using MongoDB find().
+
+        Args:
+            query: Dictionary containing the lookup pair(s) for the search.
+                   If no query is provided, all documents are returned.
+
+        Returns:
+            A list of matching documents, or an empty list if the query fails.
+        &quot;&quot;&quot;
+        if query is None:
+            query = {}
+
+        if not isinstance(query, dict):
+            return []
+
+        try:
+            return list(self.collection.find(query))
+        except PyMongoError:
+            return []
+
+    def update(
+        self,
+        query: Dict[str, Any],
+        update_values: Dict[str, Any],
+        many: bool = False,
+    ) -&gt; int:
+        &quot;&quot;&quot;
+        Update matching document(s) in the collection.
+
+        Args:
+            query: Dictionary containing the lookup pair(s) for the search.
+            update_values: Dictionary containing fields and values to update.
+                           This method wraps the values in MongoDB&#x27;s $set operator.
+            many: When True, update all matching documents. When False, update one.
+
+        Returns:
+            The number of documents modified.
+        &quot;&quot;&quot;
+        if not query or not isinstance(query, dict):
+            return 0
+
+        if not update_values or not isinstance(update_values, dict):
+            return 0
+
+        try:
+            update_command = {&quot;$set&quot;: update_values}
+            if many:
+                result = self.collection.update_many(query, update_command)
+            else:
+                result = self.collection.update_one(query, update_command)
+            return result.modified_count
+        except PyMongoError:
+            return 0
+
+    def delete(self, query: Dict[str, Any], many: bool = False) -&gt; int:
+        &quot;&quot;&quot;
+        Delete matching document(s) from the collection.
+
+        Args:
+            query: Dictionary containing the lookup pair(s) for the search.
+            many: When True, delete all matching documents. When False, delete one.
+
+        Returns:
+            The number of documents deleted.
+        &quot;&quot;&quot;
+        if not query or not isinstance(query, dict):
+            return 0
+
+        try:
+            if many:
+                result = self.collection.delete_many(query)
+            else:
+                result = self.collection.delete_one(query)
+            return result.deleted_count
+        except PyMongoError:
+            return 0
+</code></pre></details><details><summary>Enhanced dashboard</summary><pre><code>&quot;&quot;&quot;Run with `python app.py`. Optional Mongo: set MONGO_URI, MONGO_DATABASE, MONGO_COLLECTION.&quot;&quot;&quot;
+import os
+from pathlib import Path
+from shelter.demo_data import ANIMALS
+from shelter.filters import AnimalFilters, FilterValidationError
+from shelter.presets import PresetStore
+from shelter.repository import MemoryAnimalRepository, MongoAnimalRepository
+from shelter.service import AnimalService
+
+
+def create_service():
+    uri = os.getenv(&quot;MONGO_URI&quot;)
+    if uri:
+        from pymongo import MongoClient
+        client = MongoClient(uri, serverSelectionTimeoutMS=3000)
+        db = os.getenv(&quot;MONGO_DATABASE&quot;, &quot;aac&quot;)
+        collection = os.getenv(&quot;MONGO_COLLECTION&quot;, &quot;animals&quot;)
+        return AnimalService(MongoAnimalRepository(client[db][collection]))
+    return AnimalService(MemoryAnimalRepository(ANIMALS))
+
+
+def create_app(service=None, preset_store=None):
+    from dash import Dash, Input, Output, State, ctx, dcc, html, dash_table
+    import plotly.express as px
+    import plotly.graph_objects as go
+    service = service or create_service()
+    preset_store = preset_store or PresetStore(Path(os.getenv(&quot;PRESET_PATH&quot;, &quot;local_presets.json&quot;)))
+    app = Dash(__name__)
+    app.title = &quot;Animal Shelter Search&quot;
+    def options():
+        try:
+            return [{&quot;label&quot;: name, &quot;value&quot;: name} for name in sorted(preset_store.load())]
+        except ValueError:
+            return []
+    cols = [&quot;animal_id&quot;, &quot;name&quot;, &quot;animal_type&quot;, &quot;breed&quot;, &quot;sex_upon_outcome&quot;, &quot;age_upon_outcome_in_weeks&quot;]
+    app.layout = html.Main([
+        html.H1(&quot;Animal Shelter Rescue Dashboard&quot;),
+        html.P(&quot;Filter shelter records and save commonly used rescue searches. Demo mode uses synthetic data.&quot;),
+        html.Div([
+            html.Label(&quot;Breed contains&quot;), dcc.Input(id=&quot;breed&quot;, placeholder=&quot;e.g., Labrador&quot;, debounce=True),
+            html.Label(&quot;Animal type&quot;), dcc.Dropdown(id=&quot;animal-type&quot;, options=[{&quot;label&quot;: x, &quot;value&quot;: x} for x in [&quot;Dog&quot;, &quot;Cat&quot;, &quot;Bird&quot;, &quot;Other&quot;]], placeholder=&quot;Any&quot;),
+            html.Label(&quot;Sex upon outcome&quot;), dcc.Dropdown(id=&quot;sex&quot;, options=[{&quot;label&quot;: s, &quot;value&quot;: s} for s in [&quot;Intact Male&quot;, &quot;Neutered Male&quot;, &quot;Intact Female&quot;, &quot;Spayed Female&quot;, &quot;Unknown&quot;]], placeholder=&quot;Any&quot;),
+            html.Label(&quot;Minimum age (weeks)&quot;), dcc.Input(id=&quot;min-age&quot;, type=&quot;number&quot;, min=0, step=1),
+            html.Label(&quot;Maximum age (weeks)&quot;), dcc.Input(id=&quot;max-age&quot;, type=&quot;number&quot;, min=0, step=1),
+            html.Button(&quot;Search&quot;, id=&quot;search&quot;, n_clicks=0),
+        ], style={&quot;display&quot;:&quot;grid&quot;, &quot;gap&quot;:&quot;8px&quot;, &quot;maxWidth&quot;:&quot;500px&quot;, &quot;marginBottom&quot;:&quot;20px&quot;}),
+        html.Div([
+            html.Label(&quot;Preset name&quot;), dcc.Input(id=&quot;preset-name&quot;, maxLength=40, placeholder=&quot;e.g., Labrador rescue&quot;),
+            html.Button(&quot;Save current filters&quot;, id=&quot;save&quot;, n_clicks=0),
+            html.Label(&quot;Load saved preset&quot;), dcc.Dropdown(id=&quot;presets&quot;, options=options(), placeholder=&quot;Choose a preset&quot;),
+            html.Button(&quot;Load preset&quot;, id=&quot;load&quot;, n_clicks=0),
+            html.Div(id=&quot;preset-status&quot;, role=&quot;status&quot;),
+        ], style={&quot;display&quot;:&quot;grid&quot;, &quot;gap&quot;:&quot;8px&quot;, &quot;maxWidth&quot;:&quot;500px&quot;}),
+        html.P(id=&quot;result-status&quot;, role=&quot;status&quot;),
+        dash_table.DataTable(id=&quot;table&quot;, columns=[{&quot;name&quot;:c.replace(&quot;_&quot;, &quot; &quot;).title(), &quot;id&quot;:c} for c in cols], page_size=10, sort_action=&quot;native&quot;, style_table={&quot;overflowX&quot;:&quot;auto&quot;}),
+        dcc.Graph(id=&quot;map&quot;),
+    ], style={&quot;maxWidth&quot;:&quot;1100px&quot;, &quot;margin&quot;:&quot;auto&quot;, &quot;fontFamily&quot;:&quot;Arial, sans-serif&quot;, &quot;padding&quot;:&quot;24px&quot;})
+
+    @app.callback(Output(&quot;breed&quot;,&quot;value&quot;), Output(&quot;animal-type&quot;,&quot;value&quot;), Output(&quot;sex&quot;,&quot;value&quot;),
+                  Output(&quot;min-age&quot;,&quot;value&quot;), Output(&quot;max-age&quot;,&quot;value&quot;), Output(&quot;preset-status&quot;,&quot;children&quot;),
+                  Output(&quot;presets&quot;,&quot;options&quot;), Input(&quot;save&quot;,&quot;n_clicks&quot;), Input(&quot;load&quot;,&quot;n_clicks&quot;),
+                  State(&quot;preset-name&quot;,&quot;value&quot;), State(&quot;presets&quot;,&quot;value&quot;),
+                  State(&quot;breed&quot;,&quot;value&quot;), State(&quot;animal-type&quot;,&quot;value&quot;), State(&quot;sex&quot;,&quot;value&quot;),
+                  State(&quot;min-age&quot;,&quot;value&quot;), State(&quot;max-age&quot;,&quot;value&quot;), prevent_initial_call=True)
+    def manage_presets(_save, _load, name, selected, breed, animal_type, sex, minimum, maximum):
+        from dash import no_update
+        unchanged = (no_update,) * 5
+        try:
+            if ctx.triggered_id == &quot;save&quot;:
+                criteria = AnimalFilters.from_values(breed, animal_type, sex, minimum, maximum)
+                preset_store.save(name, criteria)
+                return (*unchanged, f&quot;Saved preset &#x27;{name.strip()}&#x27;.&quot;, options())
+            if ctx.triggered_id == &quot;load&quot;:
+                criteria = preset_store.get(selected)
+                return (criteria.breed, criteria.animal_type or None, criteria.sex_upon_outcome or None,
+                        criteria.min_age_weeks, criteria.max_age_weeks, &quot;Preset loaded. Select Search to run it.&quot;, options())
+        except (FilterValidationError, ValueError, OSError) as exc:
+            return (*unchanged, str(exc), options())
+        return (*unchanged, &quot;&quot;, options())
+
+    @app.callback(Output(&quot;table&quot;,&quot;data&quot;), Output(&quot;map&quot;,&quot;figure&quot;), Output(&quot;result-status&quot;,&quot;children&quot;),
+                  Input(&quot;search&quot;,&quot;n_clicks&quot;), State(&quot;breed&quot;,&quot;value&quot;), State(&quot;animal-type&quot;,&quot;value&quot;),
+                  State(&quot;sex&quot;,&quot;value&quot;), State(&quot;min-age&quot;,&quot;value&quot;), State(&quot;max-age&quot;,&quot;value&quot;))
+    def refresh(_click, breed, animal_type, sex, minimum, maximum):
+        result = service.search(breed=breed, animal_type=animal_type, sex_upon_outcome=sex,
+                                min_age_weeks=minimum, max_age_weeks=maximum)
+        mappable = [r for r in result.rows if isinstance(r.get(&quot;location_lat&quot;), (int, float)) and isinstance(r.get(&quot;location_long&quot;), (int, float))
+                    and -90 &lt;= r[&quot;location_lat&quot;] &lt;= 90 and -180 &lt;= r[&quot;location_long&quot;] &lt;= 180]
+        if mappable:
+            fig = px.scatter_map(mappable, lat=&quot;location_lat&quot;, lon=&quot;location_long&quot;, hover_name=&quot;name&quot;,
+                                 hover_data=[&quot;breed&quot;], zoom=9, height=420)
+            fig.update_layout(map_style=&quot;open-street-map&quot;, margin={&quot;l&quot;:0,&quot;r&quot;:0,&quot;t&quot;:0,&quot;b&quot;:0})
+        else:
+            fig = go.Figure()
+            fig.update_layout(title=&quot;No mapped locations for these results&quot;, height=300)
+        return result.rows, fig, result.message
+    return app
+
+
+if __name__ == &quot;__main__&quot;:
+    create_app().run(debug=False, host=&quot;127.0.0.1&quot;, port=8050)
+</code></pre></details><details><summary>Enhanced service layer</summary><pre><code>&quot;&quot;&quot;Business logic and safe error translation independent of Dash.&quot;&quot;&quot;
+from dataclasses import dataclass, field
+from .filters import AnimalFilters, FilterValidationError
+
+@dataclass
+class SearchResult:
+    rows: list = field(default_factory=list)
+    message: str = &quot;&quot;
+    error: bool = False
+
+class AnimalService:
+    def __init__(self, repository):
+        self.repository = repository
+
+    def search(self, **values):
+        try:
+            criteria = AnimalFilters.from_values(**values)
+            rows = self.repository.search(criteria)
+        except FilterValidationError as exc:
+            return SearchResult(message=str(exc), error=True)
+        except Exception:
+            # Do not expose connection strings, credentials, or stack traces in the UI.
+            return SearchResult(message=&quot;Search is temporarily unavailable. Check the database connection and try again.&quot;, error=True)
+        if not rows:
+            return SearchResult(message=&quot;No matching animals. Try widening your filters.&quot;)
+        return SearchResult(rows=rows, message=f&quot;Found {len(rows)} matching animal(s) (up to 500 shown).&quot;)
+</code></pre></details><details><summary>Typed filter validation</summary><pre><code>&quot;&quot;&quot;Allowlisted, typed search criteria shared across UI and data access.&quot;&quot;&quot;
+from dataclasses import asdict, dataclass
+from typing import Optional
+
+ALLOWED_SEX = {&quot;&quot;, &quot;Intact Male&quot;, &quot;Neutered Male&quot;, &quot;Intact Female&quot;, &quot;Spayed Female&quot;, &quot;Unknown&quot;}
+
+class FilterValidationError(ValueError):
+    &quot;&quot;&quot;An actionable error for a user-supplied filter.&quot;&quot;&quot;
+
+@dataclass(frozen=True)
+class AnimalFilters:
+    breed: str = &quot;&quot;
+    animal_type: str = &quot;&quot;
+    sex_upon_outcome: str = &quot;&quot;
+    min_age_weeks: Optional[int] = None
+    max_age_weeks: Optional[int] = None
+
+    @classmethod
+    def from_values(cls, breed=&quot;&quot;, animal_type=&quot;&quot;, sex_upon_outcome=&quot;&quot;, min_age_weeks=None, max_age_weeks=None):
+        breed = str(breed or &quot;&quot;).strip()
+        animal_type = str(animal_type or &quot;&quot;).strip()
+        sex = str(sex_upon_outcome or &quot;&quot;).strip()
+        if len(breed) &gt; 80 or len(animal_type) &gt; 40:
+            raise FilterValidationError(&quot;Breed and animal type must be no longer than 80 and 40 characters.&quot;)
+        if sex not in ALLOWED_SEX:
+            raise FilterValidationError(&quot;Select a valid sex/outcome value.&quot;)
+        def age(value, label):
+            if value is None or value == &quot;&quot;:
+                return None
+            if isinstance(value, bool) or not str(value).strip().isdigit():
+                raise FilterValidationError(f&quot;{label} must be a whole number of weeks.&quot;)
+            value = int(value)
+            if value &gt; 1500:
+                raise FilterValidationError(f&quot;{label} must be no more than 1500 weeks.&quot;)
+            return value
+        low, high = age(min_age_weeks, &quot;Minimum age&quot;), age(max_age_weeks, &quot;Maximum age&quot;)
+        if low is not None and high is not None and low &gt; high:
+            raise FilterValidationError(&quot;Minimum age cannot exceed maximum age.&quot;)
+        return cls(breed, animal_type, sex, low, high)
+
+    def as_dict(self):
+        return asdict(self)
+</code></pre></details><details><summary>Setup instructions and limitations</summary><pre><code># CS 499 Milestone Two — Software Engineering and Design
+
+## Provenance and limitations
+This enhancement is based on the **actual CS 340 Grazioso Salvare Animal Shelter project**. The original `animal_shelter.py` from earlier SNHU coursework has been recovered and preserved unchanged in `original_source/animal_shelter.py`. The original dashboard notebook (`ProjectTwoDashboard.ipynb`) could not be located, so `app.py` is a newly developed dashboard implementation rather than a line-by-line modification of the old notebook. The enhanced modules implement the planned separation of presentation, service, and repository responsibilities; they are not a direct refactor of every original CRUD method. Add the unmodified original notebook if it becomes available before submitting.
+
+## Enhancements
+- Three distinct responsibilities: Dash presentation (`app.py`), service (`shelter/service.py`), and Mongo/in-memory repositories (`shelter/repository.py`).
+- Typed, allowlisted breed, species, sex, and age filters with actionable validation messages.
+- Local named preset save/load, constrained names, capped preset count, atomic file replacement.
+- Graceful empty results and sanitized database failure messages; responsive table plus geographic map when coordinates exist.
+- Unit tests for successful and empty searches, invalid input, escaped regex, presets, and backend failure.
+
+## Setup
+Requires Python 3.10+.
+
+```bash
+python -m venv .venv
+# Windows: .venv\\Scripts\\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
+
+Open http://127.0.0.1:8050 . If `MONGO_URI` is absent, the app uses four **synthetic demo records** from `shelter/demo_data.py` — not authentic shelter records. Set `MONGO_URI`, `MONGO_DATABASE`, and `MONGO_COLLECTION` via environment variables to use MongoDB. Ensure the MongoDB schema has the field names used in `shelter/repository.py`; validate this against your actual dataset. Never commit credentials. Use a read-only MongoDB role for the dashboard&#x27;s animal collection; presets are currently saved to a local JSON file.
+
+## Tests
+```bash
+python -m unittest discover -s tests -v
+```
+
+## Evidence and known tradeoffs
+- The architecture keeps Dash UI concerns separate from validation, orchestration, and persistence. More modules add minor complexity, but improve testability and maintenance.
+- Repository results are limited to 500 rows to bound payload size; pagination occurs in the browser for those returned rows. This is not complete server-side pagination.
+- Search uses MongoDB regex for substring breed matching, which may be slower on a large dataset; indexing/aggregation belongs to the later **database enhancement**, not this milestone.
+- Local presets are suitable for a single-user demo, not multi-user production use. A deployed app would need authenticated, per-user server-side storage and authorization.
+- Map coordinates may be missing or inaccurate; those records remain in the table but are omitted from the map.
+- Tests cover pure business logic without requiring Dash or a live database. Live MongoDB integration and browser interaction should be verified in your environment.
+</code></pre></details><details><summary>Final test log</summary><pre><code>test_invalid_ages (test_enhancement.FilterTests.test_invalid_ages) ... ok
+test_regex_is_escaped (test_enhancement.FilterTests.test_regex_is_escaped) ... ok
+test_unexpected_field_rejected (test_enhancement.FilterTests.test_unexpected_field_rejected) ... ok
+test_valid_filters (test_enhancement.FilterTests.test_valid_filters) ... ok
+test_invalid_preset_name (test_enhancement.PresetTests.test_invalid_preset_name) ... ok
+test_malformed_file (test_enhancement.PresetTests.test_malformed_file) ... ok
+test_save_and_reuse (test_enhancement.PresetTests.test_save_and_reuse) ... ok
+test_database_failure_does_not_leak_details (test_enhancement.ServiceTests.test_database_failure_does_not_leak_details) ... ok
+test_invalid_input (test_enhancement.ServiceTests.test_invalid_input) ... ok
+test_matching (test_enhancement.ServiceTests.test_matching) ... ok
+test_no_results (test_enhancement.ServiceTests.test_no_results) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.004s
+
+OK
+</code></pre></details></section></main><footer>John Stone · CS 499 capstone · December 2026</footer></body></html>
